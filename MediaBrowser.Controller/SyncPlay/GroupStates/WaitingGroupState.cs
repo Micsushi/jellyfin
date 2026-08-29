@@ -65,7 +65,7 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
                 ResumePlaying = true;
                 // Pause group and compute the media playback position.
                 var currentTime = DateTime.UtcNow;
-                var elapsedTime = currentTime - context.LastActivity;
+                var elapsedTime = (currentTime - context.LastActivity) * context.PlaybackRate;
                 context.LastActivity = currentTime;
                 // Elapsed time is negative if event happens
                 // during the delay added to account for latency.
@@ -321,6 +321,44 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
         }
 
         /// <inheritdoc />
+        public override void HandleRequest(SetPlaybackRateRequest request, IGroupStateContext context, GroupStateType prevState, SessionInfo session, CancellationToken cancellationToken)
+        {
+            if (!InitialStateSet)
+            {
+                InitialState = prevState;
+                InitialStateSet = true;
+            }
+
+            if (prevState.Equals(GroupStateType.Playing))
+            {
+                ResumePlaying = true;
+                var currentTime = DateTime.UtcNow;
+                var elapsedTime = (currentTime - context.LastActivity) * context.PlaybackRate;
+                context.LastActivity = currentTime;
+                context.PositionTicks += Math.Max(elapsedTime.Ticks, 0);
+            }
+            else if (prevState.Equals(GroupStateType.Paused))
+            {
+                ResumePlaying = false;
+            }
+
+            var oldPlaybackRate = context.PlaybackRate;
+            context.PlaybackRate = context.SanitizePlaybackRate(request.PlaybackRate);
+            _logger.LogInformation(
+                "SyncPlay playback rate GroupId={GroupId} SessionId={SessionId} OldPlaybackRate={OldPlaybackRate} NewPlaybackRate={NewPlaybackRate} PositionTicks={PositionTicks}",
+                context.GroupId,
+                session.Id,
+                oldPlaybackRate,
+                context.PlaybackRate,
+                context.PositionTicks);
+
+            var command = context.NewSyncPlayCommand(SendCommandType.Seek);
+            context.SendCommand(session, SyncPlayBroadcastType.AllGroup, command, cancellationToken);
+            context.SetAllBuffering(true);
+            SendGroupStateUpdate(context, request, session, cancellationToken);
+        }
+
+        /// <inheritdoc />
         public override void HandleRequest(BufferGroupRequest request, IGroupStateContext context, GroupStateType prevState, SessionInfo session, CancellationToken cancellationToken)
         {
             // Save state if first event.
@@ -352,7 +390,7 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
 
                 // Pause group and compute the media playback position.
                 var currentTime = DateTime.UtcNow;
-                var elapsedTime = currentTime - context.LastActivity;
+                var elapsedTime = (currentTime - context.LastActivity) * context.PlaybackRate;
                 context.LastActivity = currentTime;
                 // Elapsed time is negative if event happens
                 // during the delay added to account for latency.
@@ -423,7 +461,7 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
             // However, to avoid waiting indefinitely when a client is not reporting a correct time,
             // the elapsed time is ignored after a certain threshold.
             var currentTime = DateTime.UtcNow;
-            var elapsedTime = currentTime.Subtract(request.When);
+            var elapsedTime = currentTime.Subtract(request.When) * context.PlaybackRate;
             var timeSyncThresholdTicks = TimeSpan.FromMilliseconds(context.TimeSyncOffset).Ticks;
             if (Math.Abs(elapsedTime.Ticks) > timeSyncThresholdTicks)
             {
@@ -461,7 +499,15 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
                     // Notify relevant state change event.
                     SendGroupStateUpdate(context, request, session, cancellationToken);
 
-                    _logger.LogWarning("Session {SessionId} got lost in time, correcting.", session.Id);
+                    _logger.LogWarning(
+                        "SyncPlay correction GroupId={GroupId} SessionId={SessionId} Direction={Direction} DeltaTicks={DeltaTicks} ServerPositionTicks={ServerPositionTicks} ClientPositionTicks={ClientPositionTicks} PlaybackRate={PlaybackRate} Reason=lost_in_time",
+                        context.GroupId,
+                        session.Id,
+                        delayTicks < 0 ? "backward" : "forward",
+                        delayTicks,
+                        context.PositionTicks,
+                        clientPosition.Ticks,
+                        context.PlaybackRate);
                     return;
                 }
 
@@ -530,7 +576,16 @@ namespace MediaBrowser.Controller.SyncPlay.GroupStates
                     // Notify relevant state change event.
                     SendGroupStateUpdate(context, request, session, cancellationToken);
 
-                    _logger.LogWarning("Session {SessionId} is seeking to wrong position, correcting.", session.Id);
+                    var correctionTicks = context.PositionTicks - requestTicks;
+                    _logger.LogWarning(
+                        "SyncPlay correction GroupId={GroupId} SessionId={SessionId} Direction={Direction} DeltaTicks={DeltaTicks} ServerPositionTicks={ServerPositionTicks} ClientPositionTicks={ClientPositionTicks} PlaybackRate={PlaybackRate} Reason=wrong_seek_position",
+                        context.GroupId,
+                        session.Id,
+                        correctionTicks < 0 ? "backward" : "forward",
+                        correctionTicks,
+                        context.PositionTicks,
+                        requestTicks,
+                        context.PlaybackRate);
                     return;
                 }
 

@@ -15,14 +15,16 @@ namespace MediaBrowser.Model.SyncPlay
         /// <param name="when">The UTC time when to execute the command.</param>
         /// <param name="command">The command.</param>
         /// <param name="positionTicks">The position ticks, for commands that require it.</param>
+        /// <param name="playbackRate">The shared playback rate.</param>
         /// <param name="emittedAt">The UTC time when this command has been emitted.</param>
-        public SendCommand(Guid groupId, Guid playlistItemId, DateTime when, SendCommandType command, long? positionTicks, DateTime emittedAt)
+        public SendCommand(Guid groupId, Guid playlistItemId, DateTime when, SendCommandType command, long? positionTicks, float? playbackRate, DateTime emittedAt)
         {
             GroupId = groupId;
             PlaylistItemId = playlistItemId;
             When = when;
             Command = command;
             PositionTicks = positionTicks;
+            PlaybackRate = playbackRate;
             EmittedAt = emittedAt;
         }
 
@@ -49,6 +51,12 @@ namespace MediaBrowser.Model.SyncPlay
         /// </summary>
         /// <value>The position ticks.</value>
         public long? PositionTicks { get; }
+
+        /// <summary>
+        /// Gets the shared playback rate.
+        /// </summary>
+        /// <value>The shared playback rate.</value>
+        public float? PlaybackRate { get; }
 
         /// <summary>
         /// Gets the command.

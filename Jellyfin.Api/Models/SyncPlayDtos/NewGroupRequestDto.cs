@@ -21,4 +21,10 @@ public class NewGroupRequestDto
     /// <value>The name of the new group.</value>
     [StringLength(200, ErrorMessage = "Group name must not exceed 200 characters.")]
     public string GroupName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the starting shared playback rate.
+    /// </summary>
+    /// <value>The starting playback rate.</value>
+    public float StartingPlaybackRate { get; set; } = 1f;
 }
